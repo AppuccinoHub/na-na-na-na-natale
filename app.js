@@ -1,4 +1,4 @@
-/* Na-na-na-na-Natale · Italian 2 song unit · app engine. Made with AI by Asu Sco.
+/* Na-na-na-na-Natale · Italian 2 song unit · app engine. Boh. Created by Assunta Scotto, 2026.
    No logins, no data collection. Progress stays in this browser only. */
 (function () {
 'use strict';
@@ -152,7 +152,7 @@ function go(where) {
   route(); W.scrollTo(0, 0);
 }
 W.addEventListener('popstate', function () { route(); });
-function footer() { return el('footer', 'foot', '<span>Made with AI by Asu Sco</span><span><a href="links.html" style="color:inherit">All links</a> · Songs on <a href="https://appuccinohub.github.io/music-hub/" target="_blank" rel="noopener" style="color:inherit">Music Hub</a></span>'); }
+function footer() { return el('footer', 'foot', '<span>Boh. Created by Assunta Scotto, 2026.</span><span><a href="links.html" style="color:inherit">All links</a> · Songs on <a href="https://appuccinohub.github.io/music-hub/" target="_blank" rel="noopener" style="color:inherit">Music Hub</a></span>'); }
 
 /* ---------- home ---------- */
 function home() {
@@ -786,7 +786,7 @@ function drawCard(name) {
     x.fillStyle = INK; x.font = '700 28px Manrope, system-ui, sans-serif';
     x.fillText('Date: ' + todayStr(), 96, 728);
     x.fillText('Code: ' + verifyCode(), 96, 776);
-    x.fillStyle = '#5A4334'; x.font = '700 22px Manrope, system-ui, sans-serif'; x.textAlign = 'right'; x.fillText('Made with AI by Asu Sco', 1104, 800); x.textAlign = 'left';
+    x.fillStyle = '#5A4334'; x.font = '700 22px Manrope, system-ui, sans-serif'; x.textAlign = 'right'; x.fillText('Boh. Created by Assunta Scotto, 2026.', 1104, 800); x.textAlign = 'left';
     return cv;
   });
 }

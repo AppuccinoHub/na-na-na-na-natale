@@ -1,4 +1,4 @@
-/* Na-na-na-na-Natale · Italian 2 song unit. Made with AI by Asu Sco. */
+/* Na-na-na-na-Natale · Italian 2 song unit. Boh. Created by Assunta Scotto, 2026. */
 @font-face{font-family:"Bricolage Grotesque";src:url(fonts/bricolage.woff2) format("woff2");font-weight:200 800;font-display:swap}
 @font-face{font-family:Manrope;src:url(fonts/manrope.woff2) format("woff2");font-weight:200 800;font-display:swap}
 :root{--cream:#FAF6EE;--card:#FFFDF8;--ink:#2C1E16;--ink2:#5A4334;--line:#E2D6C3;--red:#A8261E;--red2:#8E1F18;--gold:#E9B44C;--gold2:#F6D58A;--night:#0D1530;--night2:#16224A;--ok:#1E6B36;--okbg:#E6F2E6;--warm:#FFF3D6;--warmline:#E2B657;--fs:1}
@@ -374,3 +374,8 @@ body.fillmode .foot{margin-top:.35rem;padding-top:.3rem}
  .tb-t tbody th{white-space:normal}
  .tb-t thead th{font-size:.78rem}
 }
+/* Fit fix (Dec 17, 2026): whole words in the Word Bank, song buttons stay in the card. */
+.fill-bank .chip{overflow-wrap:normal;word-break:keep-all;hyphens:none}
+.fill-hd .sctl{flex-wrap:wrap;justify-content:flex-end;min-width:0}
+@media (max-width:560px){.fill-bank{grid-template-columns:repeat(3,minmax(0,1fr))}.fill-bank .chip{padding:.3rem .15rem}}
+@media (max-width:380px){.fill-bank{grid-template-columns:repeat(2,minmax(0,1fr))}}

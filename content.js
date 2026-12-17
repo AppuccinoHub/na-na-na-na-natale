@@ -1,4 +1,4 @@
-/* Na-na-na-na-Natale · Italian 2 song unit · content. Made with AI by Asu Sco. */
+/* Na-na-na-na-Natale · Italian 2 song unit · content. Boh. Created by Assunta Scotto, 2026. */
 window.NNN = {
 acts: {
   1: { title: 'Listen & Fill the Lyrics', sub: 'Play each part of the song and fill in the missing words', img: 'k-karaoke', mins: '10–12 min',

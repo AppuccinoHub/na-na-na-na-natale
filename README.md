@@ -30,4 +30,4 @@ The links are also in `Na-na-na-na-Natale_Links.docx` for printing or Google Cla
 2. Do Step 1 (Play & Read Along), try La Tabella and the Song button in the top bar, open the music video, then open each activity link above.
 3. Finish the activities and make the Ho Finito! card at ?done=1.
 
-Made with AI by Asu Sco.
+Boh. Created by Assunta Scotto, 2026.
