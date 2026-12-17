@@ -35,9 +35,14 @@ var SV = {
 /* ---------- storage (never breaks the app) ---------- */
 function lsGet(k) { try { return W.localStorage.getItem(k); } catch (e) { return null; } }
 function lsSet(k, v) { try { W.localStorage.setItem(k, v); } catch (e) {} }
-var S = { done: {}, ok: {}, mute: false, proj: false };
-try { var raw = lsGet(KEY); if (raw) { var p = JSON.parse(raw); if (p && typeof p === 'object') { S.done = p.done || {}; S.mute = !!p.mute; S.proj = !!p.proj; } } } catch (e) {}
-function save() { lsSet(KEY, JSON.stringify({ done: S.done, mute: S.mute, proj: S.proj })); }
+var NA = 5;
+var S = { done: {}, ok: {}, mute: false, proj: false, v: 2, step1: false, heard: 0, slow: false, voc: false, repeat: false };
+try { var raw = lsGet(KEY); if (raw) { var p = JSON.parse(raw); if (p && typeof p === 'object') {
+  S.done = p.done || {}; S.mute = !!p.mute; S.proj = !!p.proj;
+  if (p.v !== 2) { var nd = {}; for (var q = 1; q <= 4; q++) if (S.done[q]) nd[q + 1] = 1; S.done = nd; }
+  S.step1 = !!p.step1; S.heard = +p.heard || 0; S.slow = !!p.slow; S.voc = !!p.voc; S.repeat = !!p.repeat;
+} } } catch (e) {}
+function save() { lsSet(KEY, JSON.stringify({ done: S.done, mute: S.mute, proj: S.proj, v: 2, step1: S.step1, heard: Math.round(S.heard || 0), slow: S.slow, voc: S.voc, repeat: S.repeat })); }
 function markOk(n) { S.ok[n] = true; }
 function markDone(n) { S.done[n] = 1; save(); }
 
@@ -130,7 +135,7 @@ var timers = [];
 function later(fn, ms) { var t = setTimeout(fn, ms); timers.push(t); return t; }
 function clearAll() {
   timers.forEach(clearTimeout); timers = [];
-  stopClip(); stopSong(); songUI = null;
+  stopClip(); stopSong(); songUI = null; partStop = null; fillPart = null; players = [];
   if (recEl && recEl._stop) recEl._stop(); recEl = null;
   var m = $('.modal'); if (m) m.remove();
 }
@@ -138,7 +143,7 @@ function route() {
   var q = new URLSearchParams(location.search);
   var a = q.get('a');
   if (q.get('done') === '1') return doneScreen();
-  if (a && /^[1-4]$/.test(a)) return activity(+a);
+  if (a && /^[1-5]$/.test(a)) return activity(+a);
   return home();
 }
 function go(where) {
@@ -159,12 +164,12 @@ function home() {
   left.appendChild(el('h1', '', 'Na-na-na-na-<em>Natale!</em>'));
   left.appendChild(el('p', 'lede', 'An urban Italian Christmas song, 2026 style: verbs, speaking, singing, and how Italy does the holidays.'));
   var r = el('div', 'row');
-  var st = el('button', 'b g', '<span>Start the unit</span>' + SV.arrow); st.type = 'button';
-  on(st, function () { go(1); });
+  var st = el('button', 'b g', '<span>Step 1: Play &amp; Read Along</span>' + SV.arrow); st.type = 'button';
+  on(st, function () { var L = D.getElementById('lyrics'); if (L) L.scrollIntoView({ block: 'start', behavior: 'smooth' }); });
   var wv = el('button', 'b', SV.vid + '<span>Watch the music video</span>'); wv.type = 'button';
   on(wv, function () { openVideo(); });
   r.appendChild(st); r.appendChild(wv); left.appendChild(r);
-  var pl = el('div', 'player');
+  var pl = el('div', 'player'); pl.hidden = true;
   pl.appendChild(el('h2', '', SV.song + ' Listen to the song'));
   pl.appendChild(el('p', '', 'Plays the song right here. Works offline after your first visit.'));
   var pr = el('div', 'pl-row');
@@ -191,17 +196,18 @@ function home() {
   paintSong();
   hero.appendChild(left); hero.appendChild(pl); w.appendChild(hero);
 
+  readAlong(w);
   var how = el('section', 'sec');
   how.appendChild(el('h2', '', 'How this unit works'));
   var ol = el('ol', 'how');
-  ['Watch the music video or play the song.', 'Do Activities 1 to 4. Each one starts with directions.', 'In Activity 2, sing or speak, then download your recording.', 'At the end, download your Ho Finito! card and turn it in on Google Classroom.'].forEach(function (t, i) {
+  ['Step 1: Play the song and read along with the lyrics.', 'Do Activities 1 to 5. Each one starts with directions.', 'In Activity 3, sing or speak, then download your recording.', 'At the end, download your Ho Finito! card and turn it in on Google Classroom.'].forEach(function (t, i) {
     ol.appendChild(el('li', '', '<span class="n">' + (i + 1) + '</span><span>' + t + '</span>'));
   });
   how.appendChild(ol); w.appendChild(how);
 
-  var acts = el('section', 'sec'); acts.appendChild(el('h2', '', 'The activities'));
+  var acts = el('section', 'sec'); acts.id = 'acts'; acts.appendChild(el('h2', '', 'Step 2 · The activities'));
   var g = el('div', 'grid');
-  for (var n = 1; n <= 4; n++) {
+  for (var n = 1; n <= NA; n++) {
     (function (n) {
       var A = N.acts[n];
       var b = el('button', 'acard'); b.type = 'button';
@@ -216,8 +222,8 @@ function home() {
   }
   var f = el('button', 'acard fin'); f.type = 'button';
   f.appendChild(el('div', 'pic', '<span>Ho Finito!</span>'));
-  var cnt = 0; for (var k = 1; k <= 4; k++) if (S.done[k]) cnt++;
-  f.appendChild(el('div', 'tx', '<h3>My completion card</h3><p>' + cnt + ' of 4 activities finished</p>'));
+  var cnt = 0; for (var k = 1; k <= NA; k++) if (S.done[k]) cnt++;
+  f.appendChild(el('div', 'tx', '<h3>My completion card</h3><p>' + cnt + ' of ' + NA + ' activities finished</p>'));
   on(f, function () { go('done'); });
   g.appendChild(f);
   acts.appendChild(g); w.appendChild(acts);
@@ -366,7 +372,13 @@ function question(it, opts) {
     fb.appendChild(row);
     tone('ok'); clip(it.au);
     opts.solved && opts.solved();
-    later(function () { if (R && R.token === opts.token) opts.next(); }, opts.delay || 4200);
+    var au = cur, tok = opts.token;
+    function adv() { if (R && R.token === tok) opts.next(); }
+    if (au && !opts.noAuto) {
+      var fired = false, go2 = function () { if (fired) return; fired = true; later(adv, 1300); };
+      au.addEventListener('ended', go2);
+      later(go2, 7000);
+    } else if (!opts.noAuto) later(adv, 1500);
   }
   function doCheck() {
     if (solved) return;
@@ -410,12 +422,14 @@ function activity(n) {
 function render() {
   clearAll(); APP.innerHTML = '';
   var n = R.n;
+  D.body.classList.toggle('fillmode', n === 1 && !!R.started);
   R.token = Math.random();
   var w = el('main', 'wrap');
   if (!R.started) { w.appendChild(actBar(n)); dirScreen(n, w); }
-  else if (n === 1) a1Screen(w);
-  else if (n === 2) a2Screen(w);
-  else if (n === 3) a3Screen(w);
+  else if (n === 1) fillScreen(w);
+  else if (n === 2) a1Screen(w);
+  else if (n === 3) a2Screen(w);
+  else if (n === 4) a3Screen(w);
   else a4Screen(w);
   w.appendChild(footer());
   APP.appendChild(w);
@@ -434,12 +448,12 @@ function finishAct(n) {
   w.appendChild(actBar(n));
   var c = el('section', 'card center');
   c.appendChild(el('span', 'kick', 'Activity ' + n + ' · Done'));
-  c.appendChild(el('h2', 'big1', n === 4 ? 'Bravissimo! You finished the unit.' : 'Bravissimo! Activity ' + n + ' done.'));
-  var cnt = 0; for (var k = 1; k <= 4; k++) if (S.done[k]) cnt++;
-  c.appendChild(el('p', 'lede2', cnt + ' of 4 activities finished so far.'));
+  c.appendChild(el('h2', 'big1', n === NA ? 'Bravissimo! You finished the unit.' : 'Bravissimo! Activity ' + n + ' done.'));
+  var cnt = 0; for (var k = 1; k <= NA; k++) if (S.done[k]) cnt++;
+  c.appendChild(el('p', 'lede2', cnt + ' of ' + NA + ' activities finished so far.'));
   var row = el('div', 'row');
-  if (n < 4) { var nx = el('button', 'b p', '<span>Go to Activity ' + (n + 1) + '</span>' + SV.arrow); nx.type = 'button'; on(nx, function () { go(n + 1); }); row.appendChild(nx); }
-  var dn = el('button', 'b' + (n === 4 ? ' p' : ''), '<span>My Ho Finito! card</span>' + SV.arrow); dn.type = 'button'; on(dn, function () { go('done'); }); row.appendChild(dn);
+  if (n < NA) { var nx = el('button', 'b p', '<span>Go to Activity ' + (n + 1) + '</span>' + SV.arrow); nx.type = 'button'; on(nx, function () { go(n + 1); }); row.appendChild(nx); }
+  var dn = el('button', 'b' + (n === NA ? ' p' : ''), '<span>My Ho Finito! card</span>' + SV.arrow); dn.type = 'button'; on(dn, function () { go('done'); }); row.appendChild(dn);
   var ag = el('button', 'b s', 'Do Activity ' + n + ' again'); ag.type = 'button'; on(ag, function () { R = { n: n, i: 0, started: true, token: 0, mode: R.mode }; render(); }); row.appendChild(ag);
   var hm = el('button', 'b s', 'Unit home'); hm.type = 'button'; on(hm, function () { go('home'); }); row.appendChild(hm);
   c.appendChild(row); w.appendChild(c); w.appendChild(footer()); APP.appendChild(w);
@@ -450,16 +464,17 @@ function finishAct(n) {
 function enOf(it) { return it.en || ''; }
 function a1Screen(w) {
   var L = N.a1, it = L[R.i];
-  w.appendChild(actBar(1, R.i, L.length, true));
+  w.appendChild(actBar(2, R.i, L.length, true));
   var c = el('section', 'card task');
   c.appendChild(picCard(it.img, it.en));
   var q = question(it, {
     token: R.token, last: R.i === L.length - 1, next: nextItem(L.length), solved: function () { markOk(1); },
     header: function (it) {
       var h = el('div');
+      if (it.stage) h.appendChild(el('span', 'stage', esc(it.stage)));
       h.appendChild(el('p', 'q', (it.t === 'build' ? 'Build this sentence:' : 'Type the missing verb:')));
       h.appendChild(el('p', 'sub', esc(it.en) + ' <span class="verb">· verb: <i lang="it">' + esc(it.verb) + '</i></span>'));
-      if (it.song) h.appendChild(el('span', 'songtag', esc(it.song)));
+      if (it.from) h.appendChild(fromSong(it.from));
       if (it.note) h.appendChild(el('div', 'note', esc(it.note)));
       return h;
     }
@@ -468,12 +483,12 @@ function a1Screen(w) {
 }
 function a3Screen(w) {
   var L = N.a3, it = L[R.i];
-  w.appendChild(actBar(3, R.i, L.length, true));
+  w.appendChild(actBar(4, R.i, L.length, true));
   var c = el('section', 'card task');
   c.appendChild(picCard(it.img, it.en));
   var q = question(it, {
     token: R.token, last: R.i === L.length - 1, next: nextItem(L.length), solved: function () { markOk(3); },
-    header: function (it) { var h = el('div'); h.appendChild(el('p', 'q', esc(it.q))); h.appendChild(el('p', 'sub', it.t === 'build' ? 'Use the word chips.' : 'Answer in Italian.')); return h; }
+    header: function (it) { var h = el('div'); h.appendChild(el('p', 'q', esc(it.q))); h.appendChild(el('p', 'sub', it.t === 'build' ? 'Use the word chips.' : 'Answer in Italian.')); if (it.from) h.appendChild(fromSong(it.from)); return h; }
   });
   c.appendChild(q); w.appendChild(c);
 }
@@ -524,7 +539,7 @@ function recorder(getName) {
 }
 function a2Screen(w) {
   var L = N.a2, k = L[R.i], mode = R.mode || 'sing';
-  w.appendChild(actBar(2, R.i, L.length, true));
+  w.appendChild(actBar(3, R.i, L.length, true));
   var c = el('section', 'card task');
   c.appendChild(picCard(k.img, 'Part ' + (R.i + 1) + ' of the song'));
   var right = el('div');
@@ -578,7 +593,7 @@ function a2Screen(w) {
   on(slow, function () { var onn = slow.getAttribute('aria-pressed') !== 'true'; slow.setAttribute('aria-pressed', onn ? 'true' : 'false'); slow.style.background = onn ? '#F6D58A' : ''; });
   right.appendChild(recorder(function () { return 'na-na-natale-clip' + (R.i + 1); }));
   var nav = el('div', 'row'); nav.style.marginTop = '1rem';
-  var nx = el('button', 'b', '<span>' + (R.i === L.length - 1 ? 'Finish Activity 2' : 'Next part') + '</span>' + SV.arrow); nx.type = 'button';
+  var nx = el('button', 'b', '<span>' + (R.i === L.length - 1 ? 'Finish Activity 3' : 'Next part') + '</span>' + SV.arrow); nx.type = 'button';
   on(nx, function () { if (R.i + 1 >= L.length) finishAct(2); else { R.i++; render(); } });
   if (R.i > 0) { var pv = el('button', 'b s', SV.back + '<span>Back</span>'); pv.type = 'button'; on(pv, function () { R.i--; render(); }); nav.appendChild(pv); }
   nav.appendChild(nx);
@@ -594,7 +609,7 @@ function imgsBlock(list) {
 }
 function a4Screen(w) {
   var L = N.a4, card = L[R.i];
-  w.appendChild(actBar(4, R.i, L.length, true));
+  w.appendChild(actBar(5, R.i, L.length, true));
   var c = el('section', 'card task');
   c.appendChild(imgsBlock(card.img));
   var right = el('div', 'body');
@@ -610,14 +625,15 @@ function a4Screen(w) {
   function cardDone() {
     if (doneFlag) return; doneFlag = true;
     var row = el('div', 'row'); row.style.marginTop = '.9rem';
-    var nx = el('button', 'b p', '<span>' + (R.i === L.length - 1 ? 'Finish Activity 4' : 'Next card') + '</span>' + SV.arrow); nx.type = 'button';
-    on(nx, function () { if (R.i + 1 >= L.length) finishAct(4); else { R.i++; render(); } });
+    var nx = el('button', 'b p', '<span>' + (R.i === L.length - 1 ? 'Finish Activity 5' : 'Next card') + '</span>' + SV.arrow); nx.type = 'button';
+    on(nx, function () { if (R.i + 1 >= L.length) finishAct(5); else { R.i++; render(); } });
     row.appendChild(nx); ck.appendChild(row);
+    if (ch.t !== 'type') { var tok = R.token; later(function () { if (R && R.token === tok) nx.click(); }, 1600); }
   }
   var ch = card.check;
   if (ch.t === 'type') {
     var it = { t: 'type', pre: ch.pre, post: ch.post, ans: ch.ans, show: ch.show, why: ch.why, hint: ch.hint, hint2: ch.hint2, miss: ch.miss, au: ch.au };
-    ck.appendChild(question(it, { token: R.token, solved: cardDone, next: function () { if (R.i + 1 >= L.length) finishAct(4); else { R.i++; render(); } } }));
+    ck.appendChild(question(it, { token: R.token, solved: cardDone, next: function () { if (R.i + 1 >= L.length) finishAct(5); else { R.i++; render(); } } }));
   } else if (ch.t === 'match') matchCheck(ck, ch, cardDone);
   else if (ch.t === 'truth') truthCheck(ck, ch, cardDone);
   else youCheck(ck, ch, cardDone);
@@ -728,7 +744,7 @@ function todayStr() { try { return new Date().toLocaleDateString('en-US', { year
 function todayKey() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
 function verifyCode() {
   var parts = ['NNNN'];
-  for (var n = 1; n <= 4; n++) parts.push(n + '=' + (S.done[n] ? 1 : 0));
+  for (var n = 1; n <= NA; n++) parts.push(n + '=' + (S.done[n] ? 1 : 0));
   parts.push(todayKey());
   var str = parts.join('|'), h1 = 0x811c9dc5, h2 = 0x5bd1e995;
   for (var i = 0; i < str.length; i++) { h1 ^= str.charCodeAt(i); h1 = Math.imul(h1, 0x01000193) >>> 0; h2 = (Math.imul(h2 ^ str.charCodeAt(i), 0x85ebca6b) + i) >>> 0; }
@@ -758,14 +774,14 @@ function drawCard(name) {
     var nm = name || '', maxW = 800; while (nm.length > 1 && x.measureText(nm).width > maxW) nm = nm.slice(0, -1);
     x.fillText(nm, 196, 254);
     x.strokeStyle = INK; x.lineWidth = 3; x.beginPath(); x.moveTo(192, 284); x.lineTo(1104, 284); x.stroke();
-    for (var n = 1; n <= 4; n++) {
-      var cy = 312 + (n - 1) * 92;
-      x.fillStyle = '#FFFFFF'; rr(x, 96, cy, 1008, 76, 18); x.fill(); x.strokeStyle = '#E2D6C3'; x.lineWidth = 2; rr(x, 96, cy, 1008, 76, 18); x.stroke();
+    for (var n = 1; n <= NA; n++) {
+      var cy = 312 + (n - 1) * 76;
+      x.fillStyle = '#FFFFFF'; rr(x, 96, cy, 1008, 64, 18); x.fill(); x.strokeStyle = '#E2D6C3'; x.lineWidth = 2; rr(x, 96, cy, 1008, 64, 18); x.stroke();
       var done = !!S.done[n];
-      x.beginPath(); x.arc(140, cy + 38, 25, 0, Math.PI * 2); x.fillStyle = done ? '#1E6B36' : '#E8E0D2'; x.fill();
-      if (done) { x.strokeStyle = '#FFFFFF'; x.lineWidth = 6; x.lineCap = 'round'; x.lineJoin = 'round'; x.beginPath(); x.moveTo(128, cy + 39); x.lineTo(137, cy + 48); x.lineTo(153, cy + 28); x.stroke(); }
-      x.fillStyle = INK; x.font = '800 30px Manrope, system-ui, sans-serif'; x.fillText(n + ' · ' + N.acts[n].title, 184, cy + 39);
-      if (!done) { x.fillStyle = '#5A4334'; x.font = '700 24px Manrope, system-ui, sans-serif'; x.textAlign = 'right'; x.fillText('not yet', 1080, cy + 39); x.textAlign = 'left'; }
+      x.beginPath(); x.arc(140, cy + 32, 23, 0, Math.PI * 2); x.fillStyle = done ? '#1E6B36' : '#E8E0D2'; x.fill();
+      if (done) { x.strokeStyle = '#FFFFFF'; x.lineWidth = 6; x.lineCap = 'round'; x.lineJoin = 'round'; x.beginPath(); x.moveTo(129, cy + 33); x.lineTo(137, cy + 41); x.lineTo(152, cy + 23); x.stroke(); }
+      x.fillStyle = INK; x.font = '800 30px Manrope, system-ui, sans-serif'; x.fillText(n + ' · ' + N.acts[n].title, 184, cy + 33);
+      if (!done) { x.fillStyle = '#5A4334'; x.font = '700 24px Manrope, system-ui, sans-serif'; x.textAlign = 'right'; x.fillText('not yet', 1080, cy + 33); x.textAlign = 'left'; }
     }
     x.fillStyle = INK; x.font = '700 28px Manrope, system-ui, sans-serif';
     x.fillText('Date: ' + todayStr(), 96, 728);
@@ -779,11 +795,11 @@ function doneScreen() {
   var w = el('main', 'wrap');
   var b = el('div', 'abar'); var bk = el('button', 'b s', SV.back + '<span>Unit home</span>'); bk.type = 'button'; on(bk, function () { go('home'); }); b.appendChild(bk); b.appendChild(el('h1', '', 'Ho Finito! · My completion card')); w.appendChild(b);
   var c = el('section', 'card fin center');
-  var cnt = 0; for (var k = 1; k <= 4; k++) if (S.done[k]) cnt++;
-  c.appendChild(el('h2', 'big1', cnt === 4 ? 'Ho finito! You finished all 4 activities.' : 'Your Ho Finito! card'));
+  var cnt = 0; for (var k = 1; k <= NA; k++) if (S.done[k]) cnt++;
+  c.appendChild(el('h2', 'big1', cnt === NA ? 'Ho finito! You finished all ' + NA + ' activities.' : 'Your Ho Finito! card'));
   c.appendChild(el('p', 'lede2', cnt === 4 ? 'Type your name (optional), make your card, and download it.' : 'You can make your card now. It shows which activities you have finished on this device.'));
   var ul = el('ul', 'clist');
-  for (var n = 1; n <= 4; n++) {
+  for (var n = 1; n <= NA; n++) {
     (function (n) {
       var li = el('li', S.done[n] ? 'yes' : '');
       li.appendChild(el('span', 'ck', S.done[n] ? SV.ok : String(n)));
@@ -820,9 +836,435 @@ function doneScreen() {
   inp.onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); make(); } };
   on(dl, function () { if (png) saveFile(png, 'na-na-natale-ho-finito.png', nt); });
   var r2 = el('div', 'row'); r2.style.justifyContent = 'center'; r2.appendChild(dl); c.appendChild(r2); c.appendChild(nt);
-  c.appendChild(el('p', 'lede2', 'Download this card and turn it in on Google Classroom. Attach your Activity 2 recordings too.'));
+  c.appendChild(el('p', 'lede2', 'Download this card and turn it in on Google Classroom. Attach your Activity 3 recordings too.'));
   w.appendChild(c); w.appendChild(footer()); APP.appendChild(w);
   D.title = 'Ho Finito! · Na-na-na-na-Natale';
+}
+
+
+/* ================= v2 additions: La Tabella, Song button, Play & Read Along, Listen & Fill ================= */
+
+/* ---------- shared song engine (full song or vocals only) ---------- */
+var SONGS = { mix: 'audio/song.mp3', voc: 'audio/song_vocals.mp3' };
+function songAsset(p) { return (W.NNN_ASSETS && W.NNN_ASSETS[p]) || p; }
+function getSong() { if (!song) { song = new Audio(songAsset(S.voc ? SONGS.voc : SONGS.mix)); song.preload = 'metadata'; } return song; }
+function applyRate(a) { try { a.preservesPitch = true; a.mozPreservesPitch = true; a.webkitPreservesPitch = true; } catch (e) {} try { a.playbackRate = S.slow ? 0.75 : 1; } catch (e) {} }
+var partStop = null; /* {end, start, onend} when playing just one part */
+function songPlay() { var s = getSong(); stopClip(); applyRate(s); s.play().catch(function () {}); }
+function songPause() { if (song) try { song.pause(); } catch (e) {} }
+function setVocals(v) {
+  S.voc = !!v; save();
+  var s = getSong(), t = s.currentTime, playing = !s.paused;
+  var want = songAsset(S.voc ? SONGS.voc : SONGS.mix);
+  var restore = function () { try { s.currentTime = t; } catch (e) {} applyRate(s); if (playing) s.play().catch(function () {}); s.removeEventListener('loadedmetadata', restore); };
+  s.addEventListener('loadedmetadata', restore);
+  s.src = want; s.load();
+  refreshPlayers();
+}
+function setSlow(v) { S.slow = !!v; save(); if (song) applyRate(song); refreshPlayers(); }
+function setRepeat(v) { S.repeat = !!v; save(); refreshPlayers(); }
+var players = [];
+function refreshPlayers() { players.forEach(function (p) { try { p(); } catch (e) {} }); }
+function songEnded() {
+  if (partStop) return;
+  if (S.repeat && song) { song.currentTime = 0; songPlay(); }
+}
+/* controls row: Play/Pause, Stop, Repeat, Slow, Voice Only. opts: {start(), label} */
+function songControls(opts) {
+  opts = opts || {};
+  var row = el('div', 'sctl');
+  var pp = el('button', 'b p sc-pp', SV.play + '<span>Play</span>'); pp.type = 'button';
+  var st = el('button', 'b s', SV.stop + '<span>Stop</span>'); st.type = 'button';
+  var rp = el('button', 'b s', '<span class="ic-rep" aria-hidden="true">&#8635;</span><span>Repeat</span>'); rp.type = 'button';
+  var sl = el('button', 'b s', '<span>Slow</span>'); sl.type = 'button'; sl.title = 'Play at 0.75× speed';
+  var vo = el('button', 'b s', SV.mic + '<span>Voice Only</span>'); vo.type = 'button'; vo.title = 'Hear just the singer, without the music';
+  [pp, st, rp, sl, vo].forEach(function (b) { row.appendChild(b); });
+  function start() { return opts.start ? opts.start() : 0; }
+  function paint() {
+    var s = song, playing = !!(s && !s.paused);
+    if (opts.isMine && !opts.isMine()) playing = false;
+    pp.innerHTML = playing ? SV.pause + '<span>Pause</span>' : SV.play + '<span>Play</span>';
+    pp.setAttribute('aria-label', playing ? 'Pause' : 'Play');
+    rp.setAttribute('aria-pressed', S.repeat ? 'true' : 'false');
+    sl.setAttribute('aria-pressed', S.slow ? 'true' : 'false');
+    vo.setAttribute('aria-pressed', S.voc ? 'true' : 'false');
+    sl.querySelector('span').textContent = S.slow ? 'Slow: on' : 'Slow';
+    vo.querySelector('span:last-child').textContent = S.voc ? 'Voice Only: on' : 'Voice Only';
+  }
+  on(pp, function () {
+    var s = getSong();
+    if (!s.paused && (!opts.isMine || opts.isMine())) { songPause(); }
+    else { if (opts.beforePlay) opts.beforePlay(); if (opts.atEnd && opts.atEnd()) { try { s.currentTime = start(); } catch (e) {} } songPlay(); }
+    refreshPlayers();
+  });
+  on(st, function () { songPause(); var s = getSong(); try { s.currentTime = start(); } catch (e) {} if (opts.onStop) opts.onStop(); refreshPlayers(); });
+  on(rp, function () { setRepeat(!S.repeat); });
+  on(sl, function () { setSlow(!S.slow); });
+  on(vo, function () { setVocals(!S.voc); });
+  players.push(paint); paint();
+  row._paint = paint;
+  return row;
+}
+
+/* ---------- La Tabella ---------- */
+var TABELLA = [
+  { title: '-ARE verbs', html: function () {
+    var rows = [
+      ['io', 'I', '-o', 'studio', 'I study', 'canto', 'I sing'],
+      ['tu', 'you', '-i', 'studi', 'you study', 'canti', 'you sing'],
+      ['lui / lei', 'he / she', '-a', 'studia', 'he/she studies', 'canta', 'he/she sings'],
+      ['noi', 'we', '-iamo', 'studiamo', 'we study', 'cantiamo', 'we sing'],
+      ['voi', 'you all', '-ate', 'studiate', 'you all study', 'cantate', 'you all sing'],
+      ['loro', 'they', '-ano', 'studiano', 'they study', 'cantano', 'they sing']
+    ];
+    var h = '<p class="tb-line"><b>How it works:</b> Take off <b class="it">-are</b> and add the ending for the person: <b class="it">o · i · a · iamo · ate · ano</b>.</p>' +
+      '<p class="tb-line tb-cut" lang="it">studi<s>are</s> + <b>o</b> → studi<b>o</b> <span>(I study)</span></p>' +
+      '<div class="tb-scroll"><table class="tb-t"><thead><tr><th>Who</th><th>Ending</th><th lang="it">studiare <small>(to study)</small></th><th lang="it">cantare <small>(to sing, from the song)</small></th></tr></thead><tbody>';
+    rows.forEach(function (r) {
+      h += '<tr><th lang="it">' + r[0] + ' <small>(' + r[1] + ')</small></th><td class="tb-end" lang="it">-' + r[2].slice(1) + '</td>' +
+        '<td lang="it">' + splitEnd(r[3], r[2]) + ' <small>(' + r[4] + ')</small></td>' +
+        '<td lang="it">' + splitEnd(r[5], r[2]) + ' <small>(' + r[6] + ')</small></td></tr>';
+    });
+    return h + '</tbody></table></div><p class="tb-line"><b>Spelling tips:</b> <span lang="it">studiare</span> and <span lang="it">mangiare</span>: <b>tu studi</b>, <b>tu mangi</b> (only one i). <span lang="it">giocare</span>: <b>tu giochi</b> (add an h to keep the hard k sound).</p>';
+  } },
+  { title: 'Essere & avere', html: function () {
+    var rows = [['io', 'I', 'sono', 'I am', 'ho', 'I have'], ['tu', 'you', 'sei', 'you are', 'hai', 'you have'], ['lui / lei', 'he / she', 'è', 'he/she is', 'ha', 'he/she has'],
+      ['noi', 'we', 'siamo', 'we are', 'abbiamo', 'we have'], ['voi', 'you all', 'siete', 'you all are', 'avete', 'you all have'], ['loro', 'they', 'sono', 'they are', 'hanno', 'they have']];
+    var h = '<p class="tb-line"><b>Essere</b> = to be. <b>Avere</b> = to have. These two do not follow the -are pattern, so learn them as they are.</p>' +
+      '<div class="tb-scroll"><table class="tb-t"><thead><tr><th>Who</th><th lang="it">essere <small>(to be)</small></th><th lang="it">avere <small>(to have)</small></th></tr></thead><tbody>';
+    rows.forEach(function (r) { h += '<tr><th lang="it">' + r[0] + ' <small>(' + r[1] + ')</small></th><td lang="it"><b>' + r[2] + '</b> <small>(' + r[3] + ')</small></td><td lang="it"><b>' + r[4] + '</b> <small>(' + r[5] + ')</small></td></tr>'; });
+    return h + '</tbody></table></div><p class="tb-line">From the song: <span lang="it" class="it">La città <b>è</b> illuminata</span> · <span lang="it" class="it"><b>Hai</b> mangiato?</span> · <span lang="it" class="it">Siamo tutti un po\' speciali.</span></p>';
+  } }
+];
+function splitEnd(form, end) { var e = end.slice(1); return form.slice(0, form.length - e.length) + '<b>' + form.slice(form.length - e.length) + '</b>'; }
+var tabEl = null, tabFrom = null, tabK = 0;
+function openTabella(k) {
+  if (!tabEl) {
+    tabEl = el('div', 'tab-ov');
+    tabEl.addEventListener('click', function (e) { if (e.target === tabEl) closeTabella(); });
+    D.body.appendChild(tabEl);
+  }
+  if (tabEl.hidden || !tabEl.innerHTML) tabFrom = D.activeElement;
+  tabK = Math.max(0, Math.min(TABELLA.length - 1, k || 0));
+  var t = TABELLA[tabK];
+  tabEl.innerHTML = '';
+  var box = el('div', 'tab-box'); box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true'); box.setAttribute('aria-label', 'La Tabella');
+  var hd = el('div', 'tab-hd');
+  hd.appendChild(el('h2', '', 'La Tabella <small>Help chart</small>'));
+  var x = el('button', 'tab-x', '&times;'); x.type = 'button'; x.setAttribute('aria-label', 'Close La Tabella'); on(x, closeTabella);
+  hd.appendChild(x); box.appendChild(hd);
+  var tabs = el('div', 'tab-tabs'); tabs.setAttribute('role', 'tablist');
+  TABELLA.forEach(function (tt, i) { var b = el('button', i === tabK ? 'on' : '', esc(tt.title)); b.type = 'button'; b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', i === tabK ? 'true' : 'false'); on(b, function () { openTabella(i); }); tabs.appendChild(b); });
+  box.appendChild(tabs);
+  var pg = el('div', 'tab-pg'); pg.appendChild(el('h3', '', esc(t.title))); pg.insertAdjacentHTML('beforeend', t.html()); box.appendChild(pg);
+  var ft = el('div', 'tab-ft'); var c = el('button', 'b p', 'Close'); c.type = 'button'; on(c, closeTabella); ft.appendChild(c); box.appendChild(ft);
+  tabEl.appendChild(box); tabEl.hidden = false;
+  D.body.classList.add('locked');
+  x.focus();
+}
+function closeTabella() {
+  if (!tabEl || tabEl.hidden) return;
+  tabEl.hidden = true; tabEl.innerHTML = ''; D.body.classList.remove('locked');
+  try { if (tabFrom && D.body.contains(tabFrom)) tabFrom.focus(); } catch (e) {}
+}
+
+/* ---------- Song button: mini player that keeps your place ---------- */
+var miniEl = null;
+function openMini() {
+  if (!miniEl) { miniEl = el('div', 'mini'); miniEl.setAttribute('role', 'dialog'); miniEl.setAttribute('aria-label', 'Song player'); D.body.appendChild(miniEl); }
+  miniEl.innerHTML = '';
+  var hd = el('div', 'mini-hd'); hd.appendChild(el('b', '', SV.song + ' Song'));
+  var x = el('button', 'tab-x', '&times;'); x.type = 'button'; x.setAttribute('aria-label', 'Close the song player'); on(x, closeMini); hd.appendChild(x);
+  miniEl.appendChild(hd);
+  partStop = null;
+  miniEl.appendChild(songControls({}));
+  var sk = el('div', 'seek mini-seek');
+  var rng = el('input'); rng.type = 'range'; rng.min = 0; rng.max = 238; rng.step = 0.5; rng.value = song ? song.currentTime : 0; rng.setAttribute('aria-label', 'Song position');
+  var tm = el('div', 'tm', '<span>0:00</span><span>3:58</span>');
+  sk.appendChild(rng); sk.appendChild(tm); miniEl.appendChild(sk);
+  rng.addEventListener('input', function () { getSong().currentTime = +rng.value; });
+  var line = el('p', 'mini-line', ''); miniEl.appendChild(line);
+  var go1 = el('button', 'b s', 'See all the lyrics'); go1.type = 'button';
+  on(go1, function () { closeMini(); var keep = song && !song.paused; go('home'); if (keep) songPlay(); var L = D.getElementById('lyrics'); if (L) L.scrollIntoView({ block: 'start' }); });
+  miniEl.appendChild(go1);
+  function paint() {
+    var s = song; var t = s ? s.currentTime : 0;
+    if (D.activeElement !== rng) rng.value = t;
+    tm.innerHTML = '<span>' + fmt(t) + '</span><span>' + fmt((s && s.duration) || 238.4) + '</span>';
+    var cur = null; (N.lyrics || []).forEach(function (l) { if (t >= l.s - 0.1 && t <= l.e + 0.3) cur = l; });
+    line.innerHTML = cur ? '<span lang="it">' + esc(cur.it) + '</span>' + (cur.en ? '<small>' + esc(cur.en) + '</small>' : '') : '<small>Tap Play to hear the song.</small>';
+  }
+  players.push(paint); paint();
+  miniEl._paint = paint;
+  miniEl.hidden = false;
+}
+function closeMini() { if (miniEl) { miniEl.hidden = true; songPause(); } }
+function miniTick() { if (miniEl && !miniEl.hidden && miniEl._paint) miniEl._paint(); }
+
+/* top bar buttons */
+var tbT = el('button', 'tb keep tb-tab', '<span class="ic-tab" aria-hidden="true">&#9636;</span><span>La Tabella</span>'); tbT.type = 'button'; tbT.setAttribute('aria-haspopup', 'dialog'); tbT.setAttribute('aria-label', 'La Tabella: verb chart');
+var tbS = el('button', 'tb keep', SV.song + '<span>Song</span>'); tbS.type = 'button'; tbS.setAttribute('aria-label', 'Song player');
+on(tbT, function () { openTabella(0); });
+on(tbS, function () { if (miniEl && !miniEl.hidden) closeMini(); else openMini(); });
+top.insertBefore(tbT, tbP); top.insertBefore(tbS, tbP);
+D.addEventListener('keydown', function (e) { if (e.key === 'Escape') { closeTabella(); if (miniEl && !miniEl.hidden) closeMini(); } });
+
+/* ---------- Play & Read Along (home) ---------- */
+var KEYWORDS = {
+  'luci': 'lights', 'strada': 'street', 'città': 'city', 'illuminata': 'lit up', 'albero': 'tree', "l'albero": 'the tree', 'stella': 'star', 'festa': 'holiday, party', 'adoro': 'I love',
+  'freddo': 'cold', 'caldo': 'warm, hot', 'aspettando': 'waiting', 'regalo': 'gift', 'scuola': 'school', 'sveglia': 'alarm clock', 'magia': 'magic', 'insieme': 'together', 'allegria': 'joy, fun',
+  'giocare': 'to play', 'cantare': 'to sing', 'ballare': 'to dance', 'mangiare': 'to eat', 'festeggiare': 'to celebrate', 'cucina': 'cooks', 'vita': 'life', 'bella': 'beautiful',
+  'cannoli': 'cannoli', 'soli': 'alone', 'grida': 'shouts', 'tavola': 'table', 'scatta': 'takes (photos)', 'foto': 'photos', 'dorme': 'sleeps', 'divano': 'sofa', 'mangiato': 'eaten', 'vuoi': 'do you want',
+  'piatto': 'plate', 'grazie': 'thank you', 'salta': 'jump', 'mani': 'hands', 'alto': 'up, high', 'gira': 'spin, turn', 'regali': 'gifts', 'speciali': 'special', 'abbraccio': 'hug', 'sorriso': 'smile', 'viso': 'face'
+};
+function lyricHTML(l) {
+  var parts = l.it.split(/(\s+)/);
+  return parts.map(function (p) {
+    var key = p.toLowerCase().replace(/^[«"'(!?.,]+|[»"'!?.,:;)…]+$/g, '');
+    if (KEYWORDS[key]) return '<button type="button" class="kw" data-en="' + esc(KEYWORDS[key]) + '" lang="it">' + esc(p) + '</button>';
+    return esc(p);
+  }).join('');
+}
+function readAlong(host) {
+  var sec = el('section', 'sec ra'); sec.id = 'lyrics';
+  var hd = el('div', 'ra-hd');
+  hd.appendChild(el('span', 'kick dark', 'Step 1'));
+  hd.appendChild(el('h2', '', 'Play &amp; Read Along'));
+  hd.appendChild(el('p', 'sub', 'Play the song and follow the words as they light up. Tap any line to jump there. Tap an underlined word, or Show English, to see the meaning.'));
+  sec.appendChild(hd);
+  var card = el('div', 'card ra-card');
+  var bar = el('div', 'ra-bar');
+  partStop = null;
+  var ctl = songControls({ isMine: function () { return !partStop; } });
+  bar.appendChild(ctl);
+  var sk = el('div', 'seek ra-seek');
+  var rng = el('input'); rng.type = 'range'; rng.min = 0; rng.max = 238; rng.step = 0.25; rng.value = 0; rng.setAttribute('aria-label', 'Song position');
+  var tm = el('div', 'tm', '<span>0:00</span><span>3:58</span>');
+  sk.appendChild(rng); sk.appendChild(tm); bar.appendChild(sk);
+  var en = el('button', 'b s', 'Show English'); en.type = 'button'; en.setAttribute('aria-pressed', 'false');
+  on(en, function () { var onn = en.getAttribute('aria-pressed') !== 'true'; en.setAttribute('aria-pressed', onn ? 'true' : 'false'); en.textContent = onn ? 'Hide English' : 'Show English'; list.classList.toggle('show-en', onn); });
+  bar.appendChild(en);
+  var wv = el('button', 'b s', SV.vid + '<span>Watch the music video</span>'); wv.type = 'button'; on(wv, function () { openVideo(); });
+  bar.appendChild(wv);
+  card.appendChild(bar);
+  var prog = el('div', 'ra-prog');
+  var pb = el('div', 'ra-pbar'); var pf = el('i'); pb.appendChild(pf);
+  var pt = el('span', 'ra-pt', '');
+  prog.appendChild(pb); prog.appendChild(pt);
+  var skip = el('button', 'b s', "I'm ready: skip to the activities"); skip.type = 'button';
+  on(skip, function () { var a = D.getElementById('acts'); if (a) a.scrollIntoView({ block: 'start', behavior: 'smooth' }); });
+  prog.appendChild(skip);
+  card.appendChild(prog);
+  var list = el('div', 'ly'); list.setAttribute('aria-label', 'Song lyrics');
+  var lines = N.lyrics || [], els = [], lastSec = '';
+  lines.forEach(function (l, i) {
+    if (l.sec !== lastSec) { list.appendChild(el('h3', 'ly-sec', esc(l.sec))); lastSec = l.sec; }
+    var b = el('button', 'ly-line'); b.type = 'button';
+    b.innerHTML = '<span class="ly-it" lang="it">' + lyricHTML(l) + '</span>' + (l.en ? '<small class="ly-en">' + esc(l.en) + '</small>' : '');
+    b.setAttribute('aria-label', 'Jump to: ' + l.it);
+    b.addEventListener('click', function (e) {
+      var k = e.target.closest && e.target.closest('.kw');
+      if (k) { e.stopPropagation(); tone('tap'); var old = k.querySelector('em'); if (old) old.remove(); else { var m = el('em', '', esc(k.getAttribute('data-en'))); k.appendChild(m); } return; }
+      tone('tap'); partStop = null; var s = getSong(); s.currentTime = Math.max(0, l.s - 0.05); songPlay(); paint();
+    });
+    list.appendChild(b); els.push(b);
+  });
+  card.appendChild(list);
+  sec.appendChild(card); host.appendChild(sec);
+  var heard = S.heard || 0, lastT = song ? song.currentTime : 0, curIdx = -1, saveT = 0;
+  rng.addEventListener('input', function () { partStop = null; getSong().currentTime = +rng.value; paint(); });
+  function paint() {
+    var s = song, t = s ? s.currentTime : 0;
+    if (D.activeElement !== rng) rng.value = t;
+    tm.innerHTML = '<span>' + fmt(t) + '</span><span>' + fmt((s && s.duration) || 238.4) + '</span>';
+    var idx = -1;
+    for (var i = 0; i < lines.length; i++) { if (t >= lines[i].s - 0.12) idx = i; }
+    if (idx >= 0 && t > lines[idx].e + 1.2) idx = -1;
+    if (idx !== curIdx) {
+      if (curIdx >= 0) els[curIdx].classList.remove('on');
+      curIdx = idx;
+      if (idx >= 0) {
+        els[idx].classList.add('on');
+        if (s && !s.paused) { var top0 = els[idx].offsetTop - list.offsetTop; list.scrollTo({ top: Math.max(0, top0 - list.clientHeight / 2 + els[idx].clientHeight / 2), behavior: 'smooth' }); }
+      }
+    }
+    if (s && !s.paused && !partStop) { var dt = t - lastT; if (dt > 0 && dt < 1.5) heard += dt; }
+    lastT = t;
+    var pct = Math.min(100, Math.round(heard / 238.4 * 100));
+    if (pct >= 85 && !S.step1) { S.step1 = true; save(); }
+    S.heard = heard;
+    pf.style.width = (S.step1 ? 100 : pct) + '%';
+    pt.innerHTML = S.step1 ? SV.ok + ' Step 1 done! You listened and followed the song.' : 'Listened: ' + pct + '% · play the song and follow along';
+    pt.classList.toggle('done', !!S.step1);
+    if (Date.now() - saveT > 4000) { saveT = Date.now(); save(); }
+  }
+  songUI = paint;
+  players.push(paint);
+  var s = getSong();
+  s.onpause = refreshPlayers; s.onplay = refreshPlayers; s.ontimeupdate = function () { paint(); miniTick(); fillTick(); }; s.onloadedmetadata = paint;
+  s.onended = function () { songEnded(); refreshPlayers(); };
+  paint();
+}
+function fillTick() {}
+
+/* ---------- Activity 1 · Listen & Fill the Lyrics ---------- */
+var fillPart = null;
+function fillNorm(s) { return noAcc(s).replace(/'/g, ''); }
+function fillScreen(w) {
+  var P = N.fill, p = P[R.i], LY = N.lyrics;
+  w.appendChild(actBar(1, R.i, P.length, true));
+  var c = el('section', 'card fill');
+  var hd = el('div', 'fill-hd');
+  hd.appendChild(el('span', 'stage', esc(p.title)));
+  var ctl = songControls({
+    start: function () { return p.start; },
+    isMine: function () { return !!partStop && partStop.kind === 'fill'; },
+    beforePlay: function () { partStop = { kind: 'fill', end: p.end, start: p.start }; var s = getSong(); if (s.currentTime < p.start - 0.3 || s.currentTime >= p.end - 0.05) s.currentTime = p.start; },
+    atEnd: function () { var s = song; return !!s && s.currentTime >= p.end - 0.1; },
+    onStop: function () { partStop = null; paintFill(); }
+  });
+  var back5 = el('button', 'b s', '<span>−5s</span>'); back5.type = 'button'; back5.setAttribute('aria-label', 'Back 5 seconds');
+  on(back5, function () { var s = getSong(); partStop = { kind: 'fill', end: p.end, start: p.start }; s.currentTime = Math.max(p.start, s.currentTime - 5); songPlay(); refreshPlayers(); });
+  ctl.insertBefore(back5, ctl.children[1]);
+  hd.appendChild(ctl);
+  var pbar = el('div', 'fill-prog'); var pfill = el('i'); pbar.appendChild(pfill); hd.appendChild(pbar);
+  c.appendChild(hd);
+
+  var body = el('div', 'fill-body');
+  var lyr = el('div', 'fill-lyr'); lyr.setAttribute('lang', 'it');
+  var blanks = []; /* {word, btn, val, locked, chip} */
+  for (var i = p.a; i <= p.b; i++) {
+    var l = LY[i];
+    var row = el('div', 'fl'); row._s = l.s; row._e = l.e;
+    if (i === p.a || LY[i - 1].sec !== l.sec) row.appendChild(el('span', 'fl-sec', esc(l.sec)));
+    var line = el('span', 'fl-t');
+    var text = l.it;
+    var mine = p.blanks.filter(function (b) { return b[0] === i; });
+    if (!mine.length) line.textContent = text;
+    else {
+      var pos = 0;
+      mine.forEach(function (b) {
+        var at = text.indexOf(b[1], pos);
+        if (at < 0) return;
+        line.appendChild(D.createTextNode(text.slice(pos, at)));
+        var bb = el('button', 'blank', ''); bb.type = 'button'; bb.setAttribute('aria-label', 'Blank. Tap, then tap a word from the Word Bank.');
+        line.appendChild(bb);
+        blanks.push({ word: b[1], btn: bb, val: '', locked: false, chip: null, line: l });
+        pos = at + b[1].length;
+      });
+      line.appendChild(D.createTextNode(text.slice(pos)));
+    }
+    row.appendChild(line);
+    lyr.appendChild(row);
+  }
+  if (p.b - p.a + 1 > 12) lyr.classList.add('cols2');
+  body.appendChild(lyr);
+  var bank = el('div', 'bank-box');
+  bank.appendChild(el('h3', '', 'Word Bank'));
+  var chipsWrap = el('div', 'bank fill-bank');
+  var words = p.blanks.map(function (b) { return b[1]; }).concat(p.extra || []);
+  var order = shuffle(words);
+  var tries = 0;
+  while (tries++ < 20 && order.slice(0, p.blanks.length).map(fillNorm).join('|') === p.blanks.map(function (b) { return fillNorm(b[1]); }).join('|')) order = shuffle(words);
+  var chips = order.map(function (wd) {
+    var b = el('button', 'chip', esc(wd)); b.type = 'button'; b._w = wd; b.setAttribute('lang', 'it');
+    on(b, function () { placeWord(b); });
+    chipsWrap.appendChild(b); return b;
+  });
+  bank.appendChild(chipsWrap);
+  bank.appendChild(el('p', 'tip', 'The words are mixed up, not in song order.'));
+  var chk = el('button', 'b p', 'Check this part'); chk.type = 'button';
+  on(chk, function () { checkPart(); });
+  bank.appendChild(chk);
+  var fb = el('div', 'fb'); fb.setAttribute('role', 'status'); fb.setAttribute('aria-live', 'polite');
+  bank.appendChild(fb);
+  body.appendChild(bank);
+  c.appendChild(body);
+  w.appendChild(c);
+
+  var sel = 0, solvedPart = false;
+  function firstOpen() { for (var k = 0; k < blanks.length; k++) if (!blanks[k].locked && !blanks[k].val) return k; return -1; }
+  function paintBlanks() {
+    blanks.forEach(function (b, k) {
+      b.btn.textContent = b.val || '';
+      b.btn.classList.toggle('filled', !!b.val);
+      b.btn.classList.toggle('locked', b.locked);
+      b.btn.classList.toggle('sel', k === sel && !b.locked);
+      b.btn.classList.remove('retry');
+      if (b.locked) b.btn.setAttribute('aria-label', 'Filled: ' + b.val);
+    });
+  }
+  blanks.forEach(function (b, k) {
+    on(b.btn, function () {
+      if (solvedPart || b.locked) return;
+      if (b.val) { b.chip.classList.remove('used'); b.chip = null; b.val = ''; }
+      sel = k; paintBlanks();
+    });
+  });
+  function placeWord(chip) {
+    if (solvedPart || chip.classList.contains('used')) return;
+    var k = (sel >= 0 && !blanks[sel].locked && !blanks[sel].val) ? sel : firstOpen();
+    if (k < 0) { fb.className = 'fb hint show'; fb.textContent = 'All blanks are filled. Tap Check this part, or tap a blank to change it.'; return; }
+    blanks[k].val = chip._w; blanks[k].chip = chip; chip.classList.add('used');
+    var nx = firstOpen(); sel = nx;
+    paintBlanks();
+    if (nx < 0) { var tk = R.token; later(function () { if (R && R.token === tk && firstOpen() < 0) checkPart(); }, 450); }
+  }
+  function checkPart() {
+    if (solvedPart) return;
+    var empty = blanks.some(function (b) { return !b.val; });
+    if (empty) { fb.className = 'fb hint show'; fb.textContent = 'Fill every blank first. Listen to the part again if you need to.'; sel = firstOpen(); paintBlanks(); return; }
+    var bad = [];
+    blanks.forEach(function (b) { if (b.locked) return; if (fillNorm(b.val) === fillNorm(b.word)) b.locked = true; else bad.push(b); });
+    paintBlanks();
+    if (!bad.length) {
+      solvedPart = true; chk.disabled = true;
+      fb.className = 'fb ok show';
+      fb.innerHTML = '<span class="big">Perfetto!</span>Every word is in the right place.' + (R.i < P.length - 1 ? ' Next part coming up…' : '');
+      tone('ok');
+      later(function () { if (!R || R.n !== 1) return; if (R.i + 1 < P.length) { R.i++; render(); } else finishAct(1); }, 1600);
+      return;
+    }
+    tone('try');
+    var b = bad[0];
+    var txt = b.line.it, at = txt.indexOf(b.word);
+    var before = txt.slice(0, at).trim().split(/\s+/).filter(Boolean).pop();
+    var hint = before ? 'Listen again right after “' + before.replace(/[,.]$/, '') + '”.' : 'Listen to the start of this line again.';
+    bad.forEach(function (x) { x.chip.classList.remove('used'); x.chip = null; x.val = ''; });
+    sel = blanks.indexOf(b);
+    paintBlanks();
+    bad.forEach(function (x) { x.btn.classList.add('retry'); });
+    fb.className = 'fb try show';
+    fb.innerHTML = '<b>Not yet.</b> ' + (bad.length > 1 ? bad.length + ' words went back to the Word Bank. ' : 'That word went back to the Word Bank. ') + esc(hint) + ' Try again!';
+  }
+  sel = 0; paintBlanks();
+  var rows = Array.prototype.slice.call(lyr.children);
+  fillPart = { p: p, rows: rows, pfill: pfill };
+  partStop = null;
+  function paintFill() { fillTick(); }
+}
+fillTick = function () {
+  if (!fillPart || !song) return;
+  var s = song, t = s.currentTime, p = fillPart.p;
+  if (partStop && partStop.kind === 'fill' && t >= p.end) {
+    if (S.repeat) { s.currentTime = p.start; }
+    else { songPause(); s.currentTime = p.start; partStop = null; refreshPlayers(); }
+  }
+  var pct = Math.max(0, Math.min(1, (t - p.start) / (p.end - p.start)));
+  fillPart.pfill.style.width = (pct * 100) + '%';
+  fillPart.rows.forEach(function (r) { r.classList.toggle('on', !!partStop && partStop.kind === 'fill' && t >= r._s - 0.12 && t <= r._e + 0.25); });
+};
+
+/* ---------- From the song pill ---------- */
+function fromSong(f) {
+  var b = el('button', 'songtag fromsong', SV.song + '<span>From the song: <i lang="it">“' + esc(f.line) + '”</i></span>'); b.type = 'button';
+  b.title = 'Tap to hear this line in the song';
+  on(b, function () {
+    var s = getSong(); stopClip(); partStop = { kind: 'pill', end: f.t + 4.5 };
+    s.currentTime = Math.max(0, f.t - 0.1); songPlay();
+    clearTimeout(fromSong._t); fromSong._t = setTimeout(function () { if (partStop && partStop.kind === 'pill') { songPause(); partStop = null; } }, (4.6 / (S.slow ? 0.75 : 1)) * 1000 + 200);
+  });
+  return b;
 }
 
 route();
